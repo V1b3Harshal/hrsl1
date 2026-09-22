@@ -5,7 +5,7 @@ from fastapi import FastAPI, Query, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, HTMLResponse
 
-from core.engine import NetMirrorEngine
+from core.engine import NetMirrorEngine, APP_UA, STREAM_UA
 from core.proxy import proxy_m3u8, proxy_segment
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -181,6 +181,73 @@ def debug_probe(url: str = "https://net52.cc/mobile/home?app=1", cookie: Optiona
         }
     except Exception as e:
         return {"error": str(e)}
+@app.get("/api/debug/matrix")
+def debug_matrix(url: str = Query("https://net52.cc/mobile/home?app=1"), cookie: Optional[str] = None):
+    """Probe which UA / TLS-fingerprint combination Cloudflare accepts from this egress IP."""
+    import re as _re
+    from curl_cffi import requests as cf_requests
+
+    uas = {
+        "app_android12": APP_UA,
+        "stream_android13": STREAM_UA,
+        "chrome_win124": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "firefox_win136": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:136.0) Gecko/20100101 Firefox/136.0",
+        "none": None,
+    }
+    combos = [
+        ("app_android12", "chrome124"),
+        ("app_android12", None),
+        ("stream_android13", "chrome124"),
+        ("chrome_win124", "chrome124"),
+        ("chrome_win124", "chrome131"),
+        ("firefox_win136", "firefox133"),
+        ("chrome_win124", None),
+        ("none", "chrome124"),
+    ]
+    markers = ["Just a moment", "challenges.cloudflare.com", "turnstile", "cf-chl",
+               "challenge-platform", "sitekey", "cf_chl_opt", "Ray ID"]
+
+    headers_base = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+
+    results = []
+    for ua_key, imp in combos:
+        headers = dict(headers_base)
+        headers["X-Requested-With"] = "app.netmirror.netmirrornew"
+        if uas[ua_key]:
+            headers["User-Agent"] = uas[ua_key]
+        if cookie:
+            headers["Cookie"] = f"t_hash_t={cookie}; hd=on; ott=nf"
+            headers["Referer"] = "https://net52.cc/mobile/home?app=1"
+
+        entry = {"ua": ua_key, "impersonate": imp}
+        try:
+            kwargs = {"headers": headers, "timeout": 25}
+            if imp:
+                kwargs["impersonate"] = imp
+            r = cf_requests.get(url, **kwargs)
+            text = r.text or ""
+            title = _re.search(r"<title[^>]*>(.*?)</title>", text, _re.S | _re.I)
+            entry.update({
+                "status": r.status_code,
+                "cf_mitigated": r.headers.get("cf-mitigated"),
+                "server": r.headers.get("server"),
+                "cf_ray": r.headers.get("cf-ray"),
+                "len": len(text),
+                "title": title.group(1).strip() if title else None,
+                "markers": [m for m in markers if m.lower() in text.lower()],
+            })
+        except Exception as e:
+            entry["error"] = f"{type(e).__name__}: {e}"
+        results.append(entry)
+
+    try:
+        import requests as _rq
+        entry_ip = _rq.get("https://api.ipify.org", timeout=10).text.strip()
+    except Exception as e:
+        entry_ip = f"error: {e}"
+
+    return {"url": url, "egress_ip": entry_ip, "probe": results}
+
 @app.post("/api/cookie/sync")
 def sync_cookie(payload: dict):
     cookie = payload.get("cookie")

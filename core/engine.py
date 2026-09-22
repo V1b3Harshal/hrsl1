@@ -4,7 +4,7 @@ import time
 import random
 import logging
 import threading
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 from typing import Optional, Dict, Any, List
 
 try:
@@ -19,6 +19,24 @@ logger = logging.getLogger("newsource.engine")
 
 BASE_URL = "https://net52.cc"
 USERVER_URL = "https://userver.net52.cc"
+
+# Optional upstream proxy for the Cloudflare-protected API hosts only.
+# Datacenter egress IPs (Render free tier) are challenged by Cloudflare Bot
+# Management on net52.cc, so those calls may need a residential exit node.
+# Video/CDN traffic (freecdn*.top) is NOT proxied - it is not IP-gated.
+PROXY_URL = (os.environ.get("PROXY_URL") or "").strip() or None
+PROXY_HOSTS = ("net52.cc",)
+IMPERSONATE = (os.environ.get("IMPERSONATE") or "").strip() or "chrome124"
+
+
+def _proxies_for(url: str) -> Optional[Dict[str, str]]:
+    """Return a requests-style proxy map when `url` targets a proxied host."""
+    if not PROXY_URL or not url:
+        return None
+    host = (urlparse(url).hostname or "").lower()
+    if any(host == h or host.endswith("." + h) for h in PROXY_HOSTS):
+        return {"http": PROXY_URL, "https": PROXY_URL}
+    return None
 
 APP_UA = "Mozilla/5.0 (Linux; Android 12; RMX2117 Build/SP1A.210812.016; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/147.0.7727.55 Mobile Safari/537.36 /OS.Gatuv3.0"
 STREAM_UA = "Mozilla/5.0 (Linux; Android 13; Pixel 5 Build/TQ3A.230901.001; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/149.0.7827.91 Safari/537.36 /OS.Gatuv3.0"
@@ -60,19 +78,26 @@ class NetMirrorEngine:
         self._load_cached_cookie()
 
     def _http_get(self, url: str, headers: Optional[Dict[str, str]] = None, timeout: int = 15):
+        proxies = _proxies_for(url)
         if cf_requests is not None:
-            return cf_requests.get(url, headers=headers, impersonate="chrome124", timeout=timeout)
-        return requests.get(url, headers=headers, timeout=timeout)
+            return cf_requests.get(url, headers=headers, impersonate=IMPERSONATE, proxies=proxies, timeout=timeout)
+        return requests.get(url, headers=headers, proxies=proxies, timeout=timeout)
 
     def _http_post(self, url: str, data: Optional[Dict[str, Any]] = None, headers: Optional[Dict[str, str]] = None, timeout: int = 15):
+        proxies = _proxies_for(url)
         if cf_requests is not None:
-            return cf_requests.post(url, data=data, headers=headers, impersonate="chrome124", timeout=timeout)
-        return requests.post(url, data=data, headers=headers, timeout=timeout)
+            return cf_requests.post(url, data=data, headers=headers, impersonate=IMPERSONATE, proxies=proxies, timeout=timeout)
+        return requests.post(url, data=data, headers=headers, proxies=proxies, timeout=timeout)
 
     def _create_session(self):
         if cf_requests is not None:
-            return cf_requests.Session(impersonate="chrome124")
-        return requests.Session()
+            session = cf_requests.Session(impersonate=IMPERSONATE)
+        else:
+            session = requests.Session()
+        # Sessions are used exclusively for net52.cc / userver.net52.cc calls.
+        if PROXY_URL:
+            session.proxies.update({"http": PROXY_URL, "https": PROXY_URL})
+        return session
 
     def _load_cached_cookie(self):
         if self.cache_file and os.path.exists(self.cache_file):
