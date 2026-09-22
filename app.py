@@ -155,3 +155,20 @@ def proxy_m3u8_endpoint(request: Request, url: str = Query(...)):
 @app.get("/api/proxy/ts")
 def proxy_segment_endpoint(request: Request, url: str = Query(...)):
     return proxy_segment(target_url=url, request=request)
+
+@app.get("/api/debug/probe")
+def debug_probe(url: str = "https://net52.cc/mobile/home?app=1"):
+    try:
+        import requests
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Linux; Android 12; RMX2117 Build/SP1A.210812.016; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/147.0.7727.55 Mobile Safari/537.36 /OS.Gatuv3.0",
+            "X-Requested-With": "app.netmirror.netmirrornew"
+        }
+        r = requests.get(url, headers=headers, timeout=15)
+        return {
+            "status": r.status_code,
+            "headers": dict(r.headers),
+            "body_snippet": r.text[:500]
+        }
+    except Exception as e:
+        return {"error": str(e)}
