@@ -1,0 +1,157 @@
+import os
+import logging
+from typing import Optional
+from fastapi import FastAPI, Query, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, HTMLResponse
+
+from core.engine import NetMirrorEngine
+from core.proxy import proxy_m3u8, proxy_segment
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+logger = logging.getLogger("newsource.server")
+
+app = FastAPI(
+    title="NewSource Stream Extraction API",
+    description="Universal API for streaming links reverse-engineered from NetMirror / CNC Verse Mobile",
+    version="1.0.0"
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+engine = NetMirrorEngine(cache_file="/tmp/newsource_cookie.json")
+
+@app.get("/")
+def index():
+    return {
+        "status": "online",
+        "service": "NewSource Stream Engine",
+        "endpoints": {
+            "search": "/api/search?q={query}&ott={nf|hs|pv|dp}",
+            "post": "/api/post?id={id}&ott={nf|hs|pv|dp}",
+            "episodes": "/api/episodes?s={season_id}&series={series_id}&page={1}&ott={nf|hs|pv|dp}",
+            "streams": "/api/streams?id={id}&title={title}&ott={nf|hs|pv|dp}",
+            "cookie_status": "/api/cookie"
+        },
+        "supported_providers": {
+            "nf / netflix": "Netflix Mirror",
+            "hs / hotstar": "Hotstar Mirror",
+            "pv / prime": "Prime Video Mirror",
+            "dp / disney": "Disney+ Mirror"
+        }
+    }
+
+@app.get("/api/cookie")
+def cookie_status(refresh: bool = False):
+    try:
+        cookie = engine.get_valid_cookie(force_refresh=refresh)
+        return {
+            "success": True,
+            "cookie_present": bool(cookie),
+            "cookie_timestamp": engine.cookie_timestamp,
+            "cookie_snippet": cookie[:32] + "..." if cookie else None
+        }
+    except Exception as e:
+        logger.exception("Cookie error")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/search")
+def search_media(
+    q: str = Query(..., description="Query title to search"),
+    ott: str = Query("nf", description="OTT platform: nf, hs, pv, dp")
+):
+    try:
+        results = engine.search(query=q, ott=ott)
+        return {
+            "success": True,
+            "query": q,
+            "ott": ott,
+            "count": len(results),
+            "results": results
+        }
+    except Exception as e:
+        logger.exception("Search error")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/post")
+def post_details(
+    id: str = Query(..., description="Post or Series ID"),
+    ott: str = Query("nf", description="OTT platform: nf, hs, pv, dp")
+):
+    try:
+        details = engine.get_post(post_id=id, ott=ott)
+        if not details:
+            raise HTTPException(status_code=404, detail="Media post not found")
+        return {
+            "success": True,
+            "ott": ott,
+            "data": details
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("Post detail error")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/episodes")
+def episodes_list(
+    s: str = Query(..., description="Season code or ID"),
+    series: str = Query(..., description="Series ID"),
+    page: int = Query(1, description="Page number"),
+    ott: str = Query("nf", description="OTT platform: nf, hs, pv, dp")
+):
+    try:
+        episodes = engine.get_episodes(s=s, series=series, page=page, ott=ott)
+        return {
+            "success": True,
+            "ott": ott,
+            "data": episodes
+        }
+    except Exception as e:
+        logger.exception("Episodes error")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/streams")
+def stream_links(
+    request: Request,
+    id: str = Query(..., description="Episode ID or Movie Post ID"),
+    title: str = Query("", description="Title of the media (optional)"),
+    ott: str = Query("nf", description="OTT platform: nf, hs, pv, dp")
+):
+    try:
+        res = engine.get_streams(item_id=id, title=title, ott=ott)
+        if "error" in res and not res.get("sources"):
+            return JSONResponse(status_code=400, content=res)
+
+        base_url = str(request.base_url).rstrip("/")
+
+        # Add proxied play URLs for seamless direct playback in VLC / MPV / browser players
+        for s in res.get("sources", []):
+            raw_url = s.get("url", "")
+            if raw_url:
+                from urllib.parse import quote
+                s["proxied_url"] = f"{base_url}/api/proxy/m3u8?url={quote(raw_url)}"
+
+        return {
+            "success": True,
+            "ott": ott,
+            "data": res
+        }
+    except Exception as e:
+        logger.exception("Stream link error")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/proxy/m3u8")
+def proxy_m3u8_endpoint(request: Request, url: str = Query(...)):
+    base_url = str(request.base_url).rstrip("/")
+    return proxy_m3u8(target_url=url, base_server_url=base_url)
+
+@app.get("/api/proxy/ts")
+def proxy_segment_endpoint(request: Request, url: str = Query(...)):
+    return proxy_segment(target_url=url, request=request)
