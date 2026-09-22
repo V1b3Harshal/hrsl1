@@ -157,13 +157,16 @@ def proxy_segment_endpoint(request: Request, url: str = Query(...)):
     return proxy_segment(target_url=url, request=request)
 
 @app.get("/api/debug/probe")
-def debug_probe(url: str = "https://net52.cc/mobile/home?app=1"):
+def debug_probe(url: str = "https://net52.cc/mobile/home?app=1", cookie: Optional[str] = None):
     try:
         import requests
         headers = {
-            "User-Agent": "Mozilla/5.0 (Linux; Android 12; RMX2117 Build/SP1A.210812.016; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/147.0.7727.55 Mobile Safari/537.36 /OS.Gatuv3.0",
+            "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 5 Build/TQ3A.230901.001; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/149.0.7827.91 Safari/537.36 /OS.Gatu v3.0",
             "X-Requested-With": "app.netmirror.netmirrornew"
         }
+        if cookie:
+            headers["Cookie"] = f"t_hash_t={cookie}; hd=on; ott=nf"
+            headers["Referer"] = "https://net52.cc/mobile/home?app=1"
         r = requests.get(url, headers=headers, timeout=15)
         return {
             "status": r.status_code,
@@ -172,3 +175,11 @@ def debug_probe(url: str = "https://net52.cc/mobile/home?app=1"):
         }
     except Exception as e:
         return {"error": str(e)}
+
+@app.post("/api/cookie/sync")
+def sync_cookie(payload: dict):
+    cookie = payload.get("cookie")
+    if not cookie:
+        raise HTTPException(status_code=400, detail="Missing cookie in payload")
+    engine._save_cached_cookie(cookie)
+    return {"success": True, "saved_cookie": cookie[:30] + "..."}
