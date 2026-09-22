@@ -4,9 +4,16 @@ import time
 import random
 import logging
 import threading
+from urllib.parse import quote
+from typing import Optional, Dict, Any, List
+
+try:
+    from curl_cffi import requests as cf_requests
+except ImportError:
+    cf_requests = None
+
 import requests
 from bs4 import BeautifulSoup
-from typing import Optional, Dict, Any, List
 
 logger = logging.getLogger("newsource.engine")
 
@@ -40,7 +47,7 @@ OTT_CODES = {
 
 class NetMirrorEngine:
     """
-    Reverse-engineered NetMirror core client.
+    Reverse-engineered NetMirror core client with TLS fingerprint spoofing.
     Handles auto-bypass, token acquisition, search, post/metadata resolution,
     and playlist link extraction.
     """
@@ -51,6 +58,21 @@ class NetMirrorEngine:
         self.cookie_timestamp: float = 0.0
         self.cookie_ttl = 54000.0  # ~15 hours in seconds
         self._load_cached_cookie()
+
+    def _http_get(self, url: str, headers: Optional[Dict[str, str]] = None, timeout: int = 15):
+        if cf_requests is not None:
+            return cf_requests.get(url, headers=headers, impersonate="chrome124", timeout=timeout)
+        return requests.get(url, headers=headers, timeout=timeout)
+
+    def _http_post(self, url: str, data: Optional[Dict[str, Any]] = None, headers: Optional[Dict[str, str]] = None, timeout: int = 15):
+        if cf_requests is not None:
+            return cf_requests.post(url, data=data, headers=headers, impersonate="chrome124", timeout=timeout)
+        return requests.post(url, data=data, headers=headers, timeout=timeout)
+
+    def _create_session(self):
+        if cf_requests is not None:
+            return cf_requests.Session(impersonate="chrome124")
+        return requests.Session()
 
     def _load_cached_cookie(self):
         if self.cache_file and os.path.exists(self.cache_file):
@@ -93,7 +115,7 @@ class NetMirrorEngine:
         4. Capture returned `t_hash_t` cookie
         """
         logger.info("Executing mobile bypass handshake...")
-        session = requests.Session()
+        session = self._create_session()
         session.headers.update({
             "User-Agent": APP_UA,
             "X-Requested-With": "app.netmirror.netmirrornew"
@@ -140,15 +162,12 @@ class NetMirrorEngine:
                 timeout=15
             )
 
-            # Check response body for completion
             if "statusup" in verify_resp.text and "All Done" in verify_resp.text:
                 verified = True
-                # Extract t_hash_t
                 cookie = session.cookies.get("t_hash_t")
                 if not cookie and "t_hash_t" in verify_resp.cookies:
                     cookie = verify_resp.cookies["t_hash_t"]
                 if not cookie:
-                    # check Set-Cookie header explicitly
                     sc = verify_resp.headers.get("Set-Cookie", "")
                     m = re.search(r't_hash_t=([^;]+)', sc)
                     if m:
@@ -180,15 +199,14 @@ class NetMirrorEngine:
         """
         ott_prefix = OTT_PREFIXES.get(ott.lower(), "")
         now_ts = int(time.time())
-        url = f"{BASE_URL}/mobile{ott_prefix}/search.php?s={requests.utils.quote(query)}&t={now_ts}"
+        url = f"{BASE_URL}/mobile{ott_prefix}/search.php?s={quote(query)}&t={now_ts}"
         headers = self._get_headers(ott)
 
-        resp = requests.get(url, headers=headers, timeout=15)
+        resp = self._http_get(url, headers=headers, timeout=15)
         if resp.status_code == 403 or "statusup" in resp.text:
-            # Force refresh cookie once if forbidden
             self.get_valid_cookie(force_refresh=True)
             headers = self._get_headers(ott)
-            resp = requests.get(url, headers=headers, timeout=15)
+            resp = self._http_get(url, headers=headers, timeout=15)
 
         if resp.status_code != 200:
             return []
@@ -208,11 +226,11 @@ class NetMirrorEngine:
         url = f"{BASE_URL}/mobile{ott_prefix}/post.php?id={post_id}&t={now_ts}"
         headers = self._get_headers(ott)
 
-        resp = requests.get(url, headers=headers, timeout=15)
+        resp = self._http_get(url, headers=headers, timeout=15)
         if resp.status_code == 403 or "statusup" in resp.text:
             self.get_valid_cookie(force_refresh=True)
             headers = self._get_headers(ott)
-            resp = requests.get(url, headers=headers, timeout=15)
+            resp = self._http_get(url, headers=headers, timeout=15)
 
         if resp.status_code != 200:
             return {}
@@ -231,11 +249,11 @@ class NetMirrorEngine:
         url = f"{BASE_URL}/mobile{ott_prefix}/episodes.php?s={s}&series={series}&t={now_ts}&page={page}"
         headers = self._get_headers(ott)
 
-        resp = requests.get(url, headers=headers, timeout=15)
+        resp = self._http_get(url, headers=headers, timeout=15)
         if resp.status_code == 403 or "statusup" in resp.text:
             self.get_valid_cookie(force_refresh=True)
             headers = self._get_headers(ott)
-            resp = requests.get(url, headers=headers, timeout=15)
+            resp = self._http_get(url, headers=headers, timeout=15)
 
         if resp.status_code != 200:
             return {}
@@ -251,14 +269,14 @@ class NetMirrorEngine:
         """
         ott_prefix = OTT_PREFIXES.get(ott.lower(), "")
         now_ts = int(time.time())
-        url = f"{BASE_URL}/mobile{ott_prefix}/playlist.php?id={item_id}&t={requests.utils.quote(title)}&tm={now_ts}"
+        url = f"{BASE_URL}/mobile{ott_prefix}/playlist.php?id={item_id}&t={quote(title)}&tm={now_ts}"
         headers = self._get_headers(ott)
 
-        resp = requests.get(url, headers=headers, timeout=15)
+        resp = self._http_get(url, headers=headers, timeout=15)
         if resp.status_code == 403 or "statusup" in resp.text:
             self.get_valid_cookie(force_refresh=True)
             headers = self._get_headers(ott)
-            resp = requests.get(url, headers=headers, timeout=15)
+            resp = self._http_get(url, headers=headers, timeout=15)
 
         if resp.status_code != 200:
             return {"error": f"HTTP {resp.status_code}", "sources": [], "tracks": []}
