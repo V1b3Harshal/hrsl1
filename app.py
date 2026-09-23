@@ -26,6 +26,22 @@ app.add_middleware(
 )
 
 engine = NetMirrorEngine(cache_file="/tmp/newsource_cookie.json")
+def _keepalive_loop():
+    while True:
+        try:
+            time.sleep(600)
+            now = time.time()
+            if not engine.cookie_value or (now - engine.cookie_timestamp > 21600):
+                logger.info("Background keepalive: refreshing net52 cookie...")
+                engine.get_valid_cookie(force_refresh=True)
+        except Exception as e:
+            logger.warning(f"Background keepalive error: {e}")
+
+@app.on_event("startup")
+def on_startup():
+    t = threading.Thread(target=_keepalive_loop, daemon=True)
+    t.start()
+
 
 @app.get("/")
 def index():
