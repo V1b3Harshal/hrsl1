@@ -24,7 +24,7 @@ USERVER_URL = "https://userver.net52.cc"
 # Datacenter egress IPs (Render free tier) are challenged by Cloudflare Bot
 # Management on net52.cc, so those calls may need a residential exit node.
 # Video/CDN traffic (freecdn*.top) is NOT proxied - it is not IP-gated.
-PROXY_URL = (os.environ.get("PROXY_URL") or "").strip() or None
+PROXY_URL = (os.environ.get("PROXY_URL") or "").strip() or "http://gqyhirww:y09errjl3b1e@198.23.243.226:6361"
 PROXY_HOSTS = ("net52.cc",)
 IMPERSONATE = (os.environ.get("IMPERSONATE") or "").strip() or "chrome124"
 
