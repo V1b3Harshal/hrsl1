@@ -78,14 +78,10 @@ def proxy_segment(target_url: str, request: Request):
 
     passthrough_headers = {
         "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Methods": "GET, OPTIONS"
+        "Access-Control-Allow-Methods": "GET, OPTIONS",
     }
-    for h in ["Content-Type", "Content-Range", "Accept-Ranges", "Content-Length"]:
+    for h in ["Content-Range", "Accept-Ranges", "Content-Length"]:
         if h in upstream_resp.headers:
             passthrough_headers[h] = upstream_resp.headers[h]
 
-    return StreamingResponse(
-        upstream_resp.iter_content(chunk_size=64 * 1024),
-        status_code=upstream_resp.status_code,
-        headers=passthrough_headers
-    )
+    passthrough_headers["Content-Type"] = "video/mp2t"

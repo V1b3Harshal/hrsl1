@@ -268,10 +268,11 @@ class NetMirrorEngine:
                 pass
         return []
 
-    def get_post(self, post_id: str, ott: str = "nf") -> Optional[Dict[str, Any]]:
+    def get_post(self, post_id: str = "", item_id: str = "", ott: str = "nf") -> Optional[Dict[str, Any]]:
+        target_id = post_id or item_id
         prefix = OTT_PREFIXES.get(ott.lower().strip(), "")
         ts = int(time.time() * 1000)
-        url = f"{BASE_URL}{prefix}/mobile/post.php?id={quote(post_id)}&t={ts}"
+        url = f"{BASE_URL}{prefix}/mobile/post.php?id={quote(target_id)}&t={ts}"
 
         headers = self._get_headers(ott)
         resp = self._http_get(url, headers=headers, timeout=15)
@@ -287,11 +288,11 @@ class NetMirrorEngine:
                 pass
         return None
 
-    def get_episodes(self, series_id: str, page: int = 1, ott: str = "nf") -> List[Dict[str, Any]]:
+    def get_episodes(self, series_id: str = "", s: str = "", series: str = "", page: int = 1, ott: str = "nf") -> List[Dict[str, Any]]:
+        target_id = series_id or series or s
         prefix = OTT_PREFIXES.get(ott.lower().strip(), "")
         ts = int(time.time() * 1000)
-        url = f"{BASE_URL}{prefix}/mobile/episodes.php?s={quote(series_id)}&series={quote(series_id)}&t={ts}&page={page}"
-
+        url = f"{BASE_URL}{prefix}/mobile/episodes.php?s={quote(target_id)}&series={quote(target_id)}&t={ts}&page={page}"
         headers = self._get_headers(ott)
         resp = self._http_get(url, headers=headers, timeout=15)
         if resp.status_code == 403 or "statusup" in resp.text:
@@ -310,10 +311,11 @@ class NetMirrorEngine:
                 pass
         return []
 
-    def get_streams(self, post_id: str, title: str = "", ott: str = "nf") -> Optional[Dict[str, Any]]:
+    def get_streams(self, post_id: str = "", item_id: str = "", title: str = "", ott: str = "nf") -> Optional[Dict[str, Any]]:
+        target_id = post_id or item_id
         prefix = OTT_PREFIXES.get(ott.lower().strip(), "")
         ts = int(time.time() * 1000)
-        url = f"{BASE_URL}{prefix}/mobile/playlist.php?id={quote(post_id)}&t={quote(title)}&tm={ts}"
+        url = f"{BASE_URL}{prefix}/mobile/playlist.php?id={quote(target_id)}&t={quote(title)}&tm={ts}"
 
         headers = self._get_headers(ott)
         resp = self._http_get(url, headers=headers, timeout=15)
