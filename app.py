@@ -60,6 +60,10 @@ def on_startup():
     t = threading.Thread(target=_keepalive_loop, daemon=True)
     t.start()
 
+@app.get("/ping")
+def ping():
+    return {"status": "ok", "uptime_keepalive": True}
+
 
 @app.get("/")
 def index():
