@@ -26,6 +26,24 @@ app.add_middleware(
 )
 
 engine = NetMirrorEngine(cache_file="/tmp/newsource_cookie.json")
+def _clean_id(raw_id: str) -> str:
+    raw = (raw_id or "").strip()
+    if raw.startswith("{"):
+        try:
+            import json
+            data = json.loads(raw)
+            return str(data.get("id") or raw)
+        except Exception:
+            import re
+            m = re.search(r'"id"\s*:\s*["\']?([^"\'}]+)["\']?', raw)
+            if m:
+                return m.group(1).strip()
+    if "|" in raw:
+        raw = raw.split("|")[0].strip()
+    if "/" in raw:
+        raw = raw.split("/")[-1].strip()
+    return raw
+
 def _keepalive_loop():
     while True:
         try:
@@ -101,7 +119,7 @@ def post_details(
     ott: str = Query("nf", description="OTT platform: nf, hs, pv, dp")
 ):
     try:
-        details = engine.get_post(post_id=id, ott=ott)
+        details = engine.get_post(post_id=_clean_id(id), ott=ott)
         if not details:
             raise HTTPException(status_code=404, detail="Media post not found")
         return {
@@ -123,7 +141,7 @@ def episodes_list(
     ott: str = Query("nf", description="OTT platform: nf, hs, pv, dp")
 ):
     try:
-        episodes = engine.get_episodes(s=s, series=series, page=page, ott=ott)
+        episodes = engine.get_episodes(series_id=_clean_id(series), s=_clean_id(s), page=page, ott=ott)
         return {
             "success": True,
             "ott": ott,
@@ -141,10 +159,10 @@ def stream_links(
     ott: str = Query("nf", description="OTT platform: nf, hs, pv, dp")
 ):
     try:
-        res = engine.get_streams(item_id=id, title=title, ott=ott)
-        if "error" in res and not res.get("sources"):
-            return JSONResponse(status_code=400, content=res)
-
+        clean_item_id = _clean_id(id)
+        res = engine.get_streams(post_id=clean_item_id, item_id=clean_item_id, title=title, ott=ott)
+        if not res or "error" in res or not res.get("sources"):
+            return JSONResponse(status_code=404, content=res or {"error": "No streams found"})
         base_url = str(request.base_url).rstrip("/")
 
         # Add proxied play URLs for seamless direct playback in VLC / MPV / browser players

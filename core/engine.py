@@ -105,6 +105,14 @@ class NetMirrorEngine:
         self.cookie_timestamp: float = 0.0
         self.cookie_ttl = 54000.0  # ~15 hours
         self._load_cached_cookie()
+    def _is_invalid_session(self, resp) -> bool:
+        if resp is None:
+            return True
+        if resp.status_code in (401, 403):
+            return True
+        text = resp.text or ""
+        return "statusup" in text or "Invalid User" in text or '"status":"n"' in text or '"error":"Invalid' in text
+
 
     def _http_get(self, url: str, headers: Optional[Dict[str, str]] = None, timeout: int = 15):
         proxies = _proxies_for(url)
@@ -252,7 +260,7 @@ class NetMirrorEngine:
 
         headers = self._get_headers(ott)
         resp = self._http_get(url, headers=headers, timeout=15)
-        if resp.status_code == 403 or "statusup" in resp.text:
+        if self._is_invalid_session(resp):
             self.get_valid_cookie(force_refresh=True)
             headers = self._get_headers(ott)
             resp = self._http_get(url, headers=headers, timeout=15)
@@ -267,7 +275,6 @@ class NetMirrorEngine:
             except Exception:
                 pass
         return []
-
     def get_post(self, post_id: str = "", item_id: str = "", ott: str = "nf") -> Optional[Dict[str, Any]]:
         target_id = post_id or item_id
         prefix = OTT_PREFIXES.get(ott.lower().strip(), "")
@@ -276,7 +283,7 @@ class NetMirrorEngine:
 
         headers = self._get_headers(ott)
         resp = self._http_get(url, headers=headers, timeout=15)
-        if resp.status_code == 403 or "statusup" in resp.text:
+        if self._is_invalid_session(resp):
             self.get_valid_cookie(force_refresh=True)
             headers = self._get_headers(ott)
             resp = self._http_get(url, headers=headers, timeout=15)
@@ -293,9 +300,10 @@ class NetMirrorEngine:
         prefix = OTT_PREFIXES.get(ott.lower().strip(), "")
         ts = int(time.time() * 1000)
         url = f"{BASE_URL}{prefix}/mobile/episodes.php?s={quote(target_id)}&series={quote(target_id)}&t={ts}&page={page}"
+
         headers = self._get_headers(ott)
         resp = self._http_get(url, headers=headers, timeout=15)
-        if resp.status_code == 403 or "statusup" in resp.text:
+        if self._is_invalid_session(resp):
             self.get_valid_cookie(force_refresh=True)
             headers = self._get_headers(ott)
             resp = self._http_get(url, headers=headers, timeout=15)
@@ -319,7 +327,7 @@ class NetMirrorEngine:
 
         headers = self._get_headers(ott)
         resp = self._http_get(url, headers=headers, timeout=15)
-        if resp.status_code == 403 or "statusup" in resp.text:
+        if self._is_invalid_session(resp):
             self.get_valid_cookie(force_refresh=True)
             headers = self._get_headers(ott)
             resp = self._http_get(url, headers=headers, timeout=15)
