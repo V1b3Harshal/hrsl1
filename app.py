@@ -60,12 +60,12 @@ def on_startup():
     t = threading.Thread(target=_keepalive_loop, daemon=True)
     t.start()
 
-@app.get("/ping")
+@app.api_route("/ping", methods=["GET", "HEAD"])
 def ping():
     return {"status": "ok", "uptime_keepalive": True}
 
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 def index():
     return {
         "status": "online",
