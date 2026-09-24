@@ -256,7 +256,7 @@ class NetMirrorEngine:
     def search(self, query: str, ott: str = "nf") -> List[Dict[str, Any]]:
         prefix = OTT_PREFIXES.get(ott.lower().strip(), "")
         ts = int(time.time() * 1000)
-        url = f"{BASE_URL}{prefix}/mobile/search.php?s={quote(query)}&t={ts}"
+        url = f"{BASE_URL}/mobile{prefix}/search.php?s={quote(query)}&t={ts}"
 
         headers = self._get_headers(ott)
         resp = self._http_get(url, headers=headers, timeout=15)
@@ -279,7 +279,7 @@ class NetMirrorEngine:
         target_id = post_id or item_id
         prefix = OTT_PREFIXES.get(ott.lower().strip(), "")
         ts = int(time.time() * 1000)
-        url = f"{BASE_URL}{prefix}/mobile/post.php?id={quote(target_id)}&t={ts}"
+        url = f"{BASE_URL}/mobile{prefix}/post.php?id={quote(target_id)}&t={ts}"
 
         headers = self._get_headers(ott)
         resp = self._http_get(url, headers=headers, timeout=15)
@@ -299,7 +299,7 @@ class NetMirrorEngine:
         target_id = series_id or series or s
         prefix = OTT_PREFIXES.get(ott.lower().strip(), "")
         ts = int(time.time() * 1000)
-        url = f"{BASE_URL}{prefix}/mobile/episodes.php?s={quote(target_id)}&series={quote(target_id)}&t={ts}&page={page}"
+        url = f"{BASE_URL}/mobile{prefix}/episodes.php?s={quote(target_id)}&series={quote(target_id)}&t={ts}&page={page}"
 
         headers = self._get_headers(ott)
         resp = self._http_get(url, headers=headers, timeout=15)
@@ -323,7 +323,7 @@ class NetMirrorEngine:
         target_id = post_id or item_id
         prefix = OTT_PREFIXES.get(ott.lower().strip(), "")
         ts = int(time.time() * 1000)
-        url = f"{BASE_URL}{prefix}/mobile/playlist.php?id={quote(target_id)}&t={quote(title)}&tm={ts}"
+        url = f"{BASE_URL}/mobile{prefix}/playlist.php?id={quote(target_id)}&t={quote(title)}&tm={ts}"
 
         headers = self._get_headers(ott)
         resp = self._http_get(url, headers=headers, timeout=15)
