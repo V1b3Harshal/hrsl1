@@ -63,6 +63,11 @@ def on_startup():
 @app.api_route("/ping", methods=["GET", "HEAD"])
 def ping():
     return {"status": "ok", "uptime_keepalive": True}
+@app.api_route("/health", methods=["GET", "HEAD"])
+def health():
+    return {"status": "healthy", "service": "Render HRSL Backend"}
+
+
 
 
 @app.api_route("/", methods=["GET", "HEAD"])
